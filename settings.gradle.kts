@@ -25,5 +25,5 @@ dependencyResolutionManagement {
     }
 }
 
-include(":plugin", ":common")
+include(":plugin", ":common", ":axe-core")
 
