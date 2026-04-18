@@ -66,12 +66,6 @@ class ViewProjectsDialog(
         }
         centerPanelComponent.add(scrollPane, BorderLayout.CENTER)
 
-        // Info label
-        val infoLabel = JBLabel("Total projects: ${tableModel.rowCount}").apply {
-            font = font.deriveFont(11f)
-        }
-        centerPanelComponent.add(infoLabel, BorderLayout.SOUTH)
-
         return centerPanelComponent
     }
 
