@@ -1,5 +1,7 @@
 package org.jetbrains.plugins.template.toolWindow
 
+import com.intellij.notification.NotificationGroupManager
+import com.intellij.notification.NotificationType
 import com.intellij.openapi.project.Project
 import com.intellij.ui.components.JBLabel
 import com.intellij.ui.components.JBPanel
@@ -65,9 +67,10 @@ class SettingsPanel(private val project: Project) {
                     projectManager.addOrUpdateProject(createdProject)
                     projectManager.selectProject(createdProject)
                     selectedProjectValue.text = formatSelectedProjectText(projectManager.getSelectedProject())
-                    JOptionPane.showMessageDialog(this,
-                        "Project created!\nSelected: ${dialog.projectName}",
-                        "Project Created", JOptionPane.INFORMATION_MESSAGE)
+                    NotificationGroupManager.getInstance()
+                        .getNotificationGroup("Optimus Plugin Notifications")
+                        .createNotification("Project '${dialog.projectName}' created and selected successfully", NotificationType.INFORMATION)
+                        .notify(project)
                 }
             }
         }
@@ -86,9 +89,10 @@ class SettingsPanel(private val project: Project) {
                     val chosen = dialog.selectedProject ?: return@addActionListener
                     projectManager.selectProject(chosen)
                     selectedProjectValue.text = formatSelectedProjectText(chosen)
-                    JOptionPane.showMessageDialog(this,
-                        "Selected: ${chosen.name}",
-                        "Project Selected", JOptionPane.INFORMATION_MESSAGE)
+                    NotificationGroupManager.getInstance()
+                        .getNotificationGroup("Optimus Plugin Notifications")
+                        .createNotification("Selected project: ${chosen.name}", NotificationType.INFORMATION)
+                        .notify(project)
                 }
             }
         }
@@ -169,7 +173,10 @@ class SettingsPanel(private val project: Project) {
                 state.openAiApiKey = String(apiKeyField.password)
                 state.projectUrl   = projectUrlField.text.trim()
                 state.intIncrementModificationCount()
-                JOptionPane.showMessageDialog(this, "Settings saved.", "Settings", JOptionPane.INFORMATION_MESSAGE)
+                NotificationGroupManager.getInstance()
+                    .getNotificationGroup("Optimus Plugin Notifications")
+                    .createNotification("Settings saved successfully", NotificationType.INFORMATION)
+                    .notify(project)
             }
         }
         gbc.gridy = 17; gbc.fill = GridBagConstraints.NONE; gbc.anchor = GridBagConstraints.WEST

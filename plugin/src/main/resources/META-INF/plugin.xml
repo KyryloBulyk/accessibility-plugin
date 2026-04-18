@@ -9,6 +9,9 @@
     <resource-bundle>messages.MyBundle</resource-bundle>
 
     <extensions defaultExtensionNs="com.intellij">
+        <notificationGroup id="Optimus Plugin Notifications"
+                           displayType="BALLOON"/>
+
         <!-- Tool window anchored to the RIGHT side of the IDE -->
         <toolWindow factoryClass="org.jetbrains.plugins.template.toolWindow.MyToolWindowFactory"
                     id="Optimus Plugin"
