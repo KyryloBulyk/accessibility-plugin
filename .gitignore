@@ -1,0 +1,22 @@
+# OS files
+.DS_Store
+Thumbs.db
+
+# IntelliJ / JetBrains
+.idea/
+*.iml
+
+# Gradle and Kotlin caches
+.gradle/
+.kotlin/
+
+# IntelliJ Platform Gradle plugin cache dir
+.intellijPlatform/
+
+# Build outputs for root and all modules
+build/
+**/build/
+
+# Logs
+*.log
+
