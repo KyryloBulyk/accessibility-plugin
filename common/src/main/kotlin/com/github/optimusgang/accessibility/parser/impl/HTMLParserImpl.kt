@@ -19,13 +19,18 @@ class HTMLParserImpl : HTMLParser {
     }
 
     private fun extractViolationsSection(html: String): String? {
-        val startIndex = html.indexOf(VIOLATIONS_MARKER)
+        val markerStartIndex = html.indexOf(VIOLATIONS_MARKER)
+        if (markerStartIndex < 0) {
+            return null
+        }
+
+        val startIndex = html.lastIndexOf(HEADER_START_TAG, markerStartIndex)
         if (startIndex < 0) {
             return null
         }
 
-        val incompleteIndex = html.indexOf(INCOMPLETE_MARKER, startIndex)
-        val inapplicableIndex = html.indexOf(INAPPLICABLE_MARKER, startIndex)
+        val incompleteIndex = html.indexOf(INCOMPLETE_MARKER, markerStartIndex)
+        val inapplicableIndex = html.indexOf(INAPPLICABLE_MARKER, markerStartIndex)
         val nextSectionIndex = listOf(incompleteIndex, inapplicableIndex)
             .filter { it >= 0 }
             .minOrNull()
@@ -43,10 +48,18 @@ class HTMLParserImpl : HTMLParser {
     }
 
     private fun extractSlice(html: String, startMarker: String, endMarker: String): String? {
-        val startIndex = html.indexOf(startMarker)
-        val endMarkerIndex = html.indexOf(endMarker, startIndex.coerceAtLeast(0))
+        val markerStartIndex = html.indexOf(startMarker)
+        if (markerStartIndex < 0) {
+            return null
+        }
 
-        if (startIndex < 0 || endMarkerIndex < 0 || startIndex >= endMarkerIndex) {
+        val startIndex = html.lastIndexOf(HEADER_START_TAG, markerStartIndex)
+        if (startIndex < 0) {
+            return null
+        }
+
+        val endMarkerIndex = html.indexOf(endMarker, markerStartIndex)
+        if (endMarkerIndex < 0 || startIndex >= endMarkerIndex) {
             return null
         }
 

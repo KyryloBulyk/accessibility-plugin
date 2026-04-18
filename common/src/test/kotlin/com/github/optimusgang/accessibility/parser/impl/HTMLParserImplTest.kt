@@ -20,10 +20,10 @@ class HTMLParserImplTest {
 
         val result = parser.extractSections(html)
 
-        assertTrue(result.violationsSection!!.startsWith("Violations - 2"))
+        assertTrue(result.violationsSection!!.startsWith("<h2>Violations - 2"))
         assertFalse(result.violationsSection.contains("<h2>Incomplete Checks - 1</h2>"))
 
-        assertTrue(result.incompleteChecksSection!!.startsWith("Incomplete Checks - 1"))
+        assertTrue(result.incompleteChecksSection!!.startsWith("<h2>Incomplete Checks - 1"))
         assertFalse(result.incompleteChecksSection.contains("<h2>Inapplicable Rules - 62</h2>"))
     }
 
@@ -33,7 +33,7 @@ class HTMLParserImplTest {
 
         val result = parser.extractSections(html)
 
-        assertTrue(result.violationsSection!!.startsWith("Violations - 1"))
+        assertTrue(result.violationsSection!!.startsWith("<h2>Violations - 1"))
         assertNull(result.incompleteChecksSection)
     }
 
@@ -48,7 +48,7 @@ class HTMLParserImplTest {
 
         val result = parser.extractSections(html)
 
-        assertTrue(result.violationsSection!!.startsWith("Violations - 3"))
+        assertTrue(result.violationsSection!!.startsWith("<h2>Violations - 3"))
         assertFalse(result.violationsSection.contains("<h2>Inapplicable Rules - 62</h2>"))
         assertNull(result.incompleteChecksSection)
     }
