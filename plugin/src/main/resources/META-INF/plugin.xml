@@ -1,7 +1,7 @@
 <!-- Plugin Configuration File. Read more: https://plugins.jetbrains.com/docs/intellij/plugin-configuration-file.html -->
 <idea-plugin>
     <id>org.jetbrains.plugins.template</id>
-    <name>IntelliJ Platform Plugin Template</name>
+    <name>AccessForge</name>
     <vendor>JetBrains</vendor>
 
     <depends>com.intellij.modules.platform</depends>
@@ -9,7 +9,13 @@
     <resource-bundle>messages.MyBundle</resource-bundle>
 
     <extensions defaultExtensionNs="com.intellij">
-        <toolWindow factoryClass="org.jetbrains.plugins.template.toolWindow.MyToolWindowFactory" id="MyToolWindow"/>
-        <postStartupActivity implementation="org.jetbrains.plugins.template.startup.MyProjectActivity" />
+        <!-- Tool window anchored to the RIGHT side of the IDE -->
+        <toolWindow factoryClass="org.jetbrains.plugins.template.toolWindow.MyToolWindowFactory"
+                    id="AccessForge"
+                    anchor="right"
+                    icon="/icons/accessforge.svg"/>
+
+        <!-- Persistent settings service (project-level) -->
+        <projectService serviceImplementation="org.jetbrains.plugins.template.settings.AccessibilitySettingsService"/>
     </extensions>
 </idea-plugin>
