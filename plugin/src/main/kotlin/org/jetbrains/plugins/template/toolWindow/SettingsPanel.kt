@@ -5,6 +5,8 @@ import com.intellij.ui.components.JBLabel
 import com.intellij.ui.components.JBPanel
 import com.intellij.ui.components.JBPasswordField
 import com.intellij.ui.components.JBTextField
+import org.jetbrains.plugins.template.model.AccessibilityProject
+import org.jetbrains.plugins.template.services.AccessibilityProjectManager
 import org.jetbrains.plugins.template.settings.AccessibilitySettingsService
 import java.awt.*
 import javax.swing.*
@@ -24,6 +26,7 @@ class SettingsPanel(private val project: Project) {
     fun getContent(): JComponent {
         val settings = AccessibilitySettingsService.getInstance(project)
         val state = settings.state
+        val projectManager = project.getService(AccessibilityProjectManager::class.java)
 
         val root = JBPanel<JBPanel<*>>(BorderLayout(0, 0))
 
@@ -47,20 +50,28 @@ class SettingsPanel(private val project: Project) {
         gbc.gridy = 1; gbc.gridwidth = 2
         formPanel.add(JSeparator(), gbc)
 
+        val selectedProjectValue = JBLabel(formatSelectedProjectText(projectManager.getSelectedProject())).apply {
+            foreground = Color.GRAY
+        }
+
         // "Create new project" button
         val createProjectButton = JButton("Create new project").apply {
             addActionListener {
                 val dialog = CreateProjectDialog()
                 if (dialog.showAndGet()) {
-                    // TODO: Implement actual project creation business logic
-                    // Use dialog.projectId, dialog.projectName, dialog.projectDescription
+                    val createdProject = AccessibilityProject(
+                        id = dialog.projectId,
+                        name = dialog.projectName,
+                        description = dialog.projectDescription
+                    )
+                    projectManager.addOrUpdateProject(createdProject)
+                    projectManager.selectProject(createdProject)
+                    selectedProjectValue.text = formatSelectedProjectText(projectManager.getSelectedProject())
 
                     JOptionPane.showMessageDialog(
                         this,
                         "Project created successfully!\n" +
-                                "ID: ${dialog.projectId}\n" +
-                                "Name: ${dialog.projectName}\n" +
-                                "Description: ${dialog.projectDescription}",
+                                "Selected project: ${dialog.projectName}",
                         "Project Created",
                         JOptionPane.INFORMATION_MESSAGE
                     )
@@ -72,30 +83,51 @@ class SettingsPanel(private val project: Project) {
 
         val viewProjectsButton = JButton("View All Projects").apply {
             addActionListener {
-                val dialog = ViewProjectsDialog()
-                dialog.show()
+                val dialog = ViewProjectsDialog(
+                    projects = projectManager.getAllProjects(),
+                    selectedProjectId = projectManager.getSelectedProject()?.id
+                )
+                if (dialog.showAndGet()) {
+                    val chosenProject = dialog.selectedProject ?: return@addActionListener
+                    projectManager.selectProject(chosenProject)
+                    selectedProjectValue.text = formatSelectedProjectText(chosenProject)
+
+                    JOptionPane.showMessageDialog(
+                        this,
+                        "Selected project: ${chosenProject.name}",
+                        "Project Selected",
+                        JOptionPane.INFORMATION_MESSAGE
+                    )
+                }
             }
         }
         gbc.gridy = 3; gbc.gridwidth = 2; gbc.fill = GridBagConstraints.NONE; gbc.anchor = GridBagConstraints.WEST
         formPanel.add(viewProjectsButton, gbc)
 
+        val selectedProjectTitle = JBLabel("Selected Project:")
+        gbc.gridy = 4; gbc.gridx = 0; gbc.gridwidth = 1; gbc.weightx = 0.0; gbc.fill = GridBagConstraints.HORIZONTAL
+        formPanel.add(selectedProjectTitle, gbc)
+
+        gbc.gridx = 1; gbc.weightx = 1.0
+        formPanel.add(selectedProjectValue, gbc)
+
         // ── Section: API Configuration ───────────────────────────────
         gbc.fill = GridBagConstraints.HORIZONTAL
-        gbc.gridy = 4; gbc.gridwidth = 2
+        gbc.gridy = 5; gbc.gridwidth = 2
         formPanel.add(Box.createVerticalStrut(12), gbc)
 
         val apiSectionLabel = JBLabel("API Configuration").apply {
             font = font.deriveFont(Font.BOLD, 14f)
         }
-        gbc.gridy = 5; gbc.gridwidth = 2
+        gbc.gridy = 6; gbc.gridwidth = 2
         formPanel.add(apiSectionLabel, gbc)
 
-        gbc.gridy = 6; gbc.gridwidth = 2
+        gbc.gridy = 7; gbc.gridwidth = 2
         formPanel.add(JSeparator(), gbc)
 
         // OpenAI API Key
         val apiKeyLabel = JBLabel("OpenAI API Key:")
-        gbc.gridy = 7; gbc.gridx = 0; gbc.gridwidth = 1; gbc.weightx = 0.0
+        gbc.gridy = 8; gbc.gridx = 0; gbc.gridwidth = 1; gbc.weightx = 0.0
         formPanel.add(apiKeyLabel, gbc)
 
         val apiKeyField = JBPasswordField().apply {
@@ -108,21 +140,21 @@ class SettingsPanel(private val project: Project) {
         formPanel.add(apiKeyField, gbc)
 
         // ── Section: Frontend ────────────────────────────────────────
-        gbc.gridx = 0; gbc.gridy = 9; gbc.gridwidth = 2
+        gbc.gridx = 0; gbc.gridy = 10; gbc.gridwidth = 2
         formPanel.add(Box.createVerticalStrut(12), gbc)
 
         val frontendSectionLabel = JBLabel("Frontend").apply {
             font = font.deriveFont(Font.BOLD, 14f)
         }
-        gbc.gridy = 10; gbc.gridwidth = 2
+        gbc.gridy = 11; gbc.gridwidth = 2
         formPanel.add(frontendSectionLabel, gbc)
 
-        gbc.gridy = 11; gbc.gridwidth = 2
+        gbc.gridy = 12; gbc.gridwidth = 2
         formPanel.add(JSeparator(), gbc)
 
         // Project URL
         val projectUrlLabel = JBLabel("Project URL:")
-        gbc.gridy = 12; gbc.gridx = 0; gbc.gridwidth = 1; gbc.weightx = 0.0
+        gbc.gridy = 13; gbc.gridx = 0; gbc.gridwidth = 1; gbc.weightx = 0.0
         formPanel.add(projectUrlLabel, gbc)
 
         val projectUrlField = JBTextField(state.projectUrl).apply {
@@ -135,11 +167,11 @@ class SettingsPanel(private val project: Project) {
             font = font.deriveFont(Font.ITALIC, 11f)
             foreground = Color.GRAY
         }
-        gbc.gridy = 13; gbc.gridx = 1
+        gbc.gridy = 14; gbc.gridx = 1
         formPanel.add(urlHintLabel, gbc)
 
         // ── Save / Apply button ──────────────────────────────────────
-        gbc.gridx = 0; gbc.gridy = 15; gbc.gridwidth = 2
+        gbc.gridx = 0; gbc.gridy = 16; gbc.gridwidth = 2
         formPanel.add(Box.createVerticalStrut(16), gbc)
 
         val saveButton = JButton("Save Settings").apply {
@@ -157,14 +189,22 @@ class SettingsPanel(private val project: Project) {
                 )
             }
         }
-        gbc.gridy = 16; gbc.gridwidth = 2; gbc.fill = GridBagConstraints.NONE; gbc.anchor = GridBagConstraints.WEST
+        gbc.gridy = 17; gbc.gridwidth = 2; gbc.fill = GridBagConstraints.NONE; gbc.anchor = GridBagConstraints.WEST
         formPanel.add(saveButton, gbc)
 
         // Push everything to the top
-        gbc.gridy = 17; gbc.weighty = 1.0; gbc.gridwidth = 2; gbc.fill = GridBagConstraints.VERTICAL
+        gbc.gridy = 18; gbc.weighty = 1.0; gbc.gridwidth = 2; gbc.fill = GridBagConstraints.VERTICAL
         formPanel.add(Box.createVerticalGlue(), gbc)
 
         root.add(formPanel, BorderLayout.CENTER)
         return root
+    }
+
+    private fun formatSelectedProjectText(project: AccessibilityProject?): String {
+        return if (project == null) {
+            "Not selected"
+        } else {
+            "${project.name} (${project.id})"
+        }
     }
 }

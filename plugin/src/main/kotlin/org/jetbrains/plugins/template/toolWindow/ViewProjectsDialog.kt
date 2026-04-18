@@ -4,18 +4,25 @@ import com.intellij.openapi.ui.DialogWrapper
 import com.intellij.ui.components.JBLabel
 import com.intellij.ui.components.JBScrollPane
 import com.intellij.ui.table.JBTable
+import org.jetbrains.plugins.template.model.AccessibilityProject
 import java.awt.BorderLayout
 import java.awt.Dimension
 import javax.swing.JComponent
 import javax.swing.JPanel
 import javax.swing.table.DefaultTableModel
+import javax.swing.ListSelectionModel
 import javax.swing.Action
 
 /**
- * Dialog for displaying all projects in a table format.
- * Shows project ID, name, and description.
+ * Dialog for displaying and choosing projects in a table format.
  */
-class ViewProjectsDialog : DialogWrapper(true) {
+class ViewProjectsDialog(
+    private val projects: List<AccessibilityProject>,
+    private val selectedProjectId: String?
+) : DialogWrapper(true) {
+
+    var selectedProject: AccessibilityProject? = null
+        private set
 
     private val tableModel = object : DefaultTableModel(
         arrayOf<Array<Any>>(),
@@ -27,6 +34,7 @@ class ViewProjectsDialog : DialogWrapper(true) {
 
     private val projectsTable = JBTable(tableModel).apply {
         setShowGrid(true)
+        selectionModel.selectionMode = ListSelectionModel.SINGLE_SELECTION
         autoResizeMode = JBTable.AUTO_RESIZE_ALL_COLUMNS
 
         // Set column widths
@@ -38,10 +46,8 @@ class ViewProjectsDialog : DialogWrapper(true) {
     private lateinit var centerPanelComponent: JPanel
 
     init {
-        title = "All Projects"
+        title = "Choose Project"
         init()
-
-        // Load projects data (placeholder for now)
         loadProjectsData()
     }
 
@@ -49,7 +55,7 @@ class ViewProjectsDialog : DialogWrapper(true) {
         centerPanelComponent = JPanel(BorderLayout())
 
         // Header
-        val headerLabel = JBLabel("Projects Overview").apply {
+        val headerLabel = JBLabel("Choose a project from the list").apply {
             font = font.deriveFont(14f)
         }
         centerPanelComponent.add(headerLabel, BorderLayout.NORTH)
@@ -69,39 +75,34 @@ class ViewProjectsDialog : DialogWrapper(true) {
         return centerPanelComponent
     }
 
-    /**
-     * Loads projects data into the table.
-     * TODO: Replace with actual data loading logic.
-     */
     private fun loadProjectsData() {
-        // Clear existing data
         tableModel.rowCount = 0
 
-        // TODO: Replace with actual project data loading
-        // For now, adding sample data to show the structure
-        val sampleProjects = listOf(
-            arrayOf("PRJ001", "Sample Project 1", "This is a sample accessibility project for demonstration"),
-            arrayOf("PRJ002", "Web App Audit", "Accessibility audit for the main web application"),
-            arrayOf("PRJ003", "Mobile Interface", "Mobile app accessibility improvements project")
-        )
+        projects.forEach { project ->
+            tableModel.addRow(arrayOf(project.id, project.name, project.description))
+        }
 
-        sampleProjects.forEach { project ->
-            tableModel.addRow(project)
+        if (!selectedProjectId.isNullOrBlank()) {
+            val selectedIndex = projects.indexOfFirst { it.id == selectedProjectId }
+            if (selectedIndex >= 0) {
+                projectsTable.selectionModel.setSelectionInterval(selectedIndex, selectedIndex)
+            }
         }
     }
 
-    /**
-     * Refreshes the projects table with current data.
-     * Call this method after adding/removing projects.
-     */
-    fun refreshProjects() {
-        loadProjectsData()
-        // Update info label if the center panel has been created
-        if (::centerPanelComponent.isInitialized) {
-            val infoLabel = centerPanelComponent.getComponent(2) as JBLabel
-            infoLabel.text = "Total projects: ${tableModel.rowCount}"
+    override fun doOKAction() {
+        val selectedRow = projectsTable.selectedRow
+        if (selectedRow < 0) {
+            setErrorText("Please select a project")
+            return
         }
+
+        selectedProject = projects[selectedRow]
+        super.doOKAction()
     }
 
-    override fun createActions(): Array<Action> = arrayOf(okAction)
+    override fun createActions(): Array<Action> {
+        okAction.putValue(Action.NAME, "Choose")
+        return arrayOf(okAction, cancelAction)
+    }
 }
