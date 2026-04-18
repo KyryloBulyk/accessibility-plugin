@@ -8,6 +8,8 @@ repositories {
 
 dependencies {
     implementation(kotlin("stdlib"))
+    implementation(project(":common"))
+    implementation("org.mongodb:mongodb-driver-sync:5.1.4")
     testImplementation(kotlin("test"))
 
     // Selenium — headless Chrome driver

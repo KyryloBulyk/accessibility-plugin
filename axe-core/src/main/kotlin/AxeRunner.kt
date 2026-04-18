@@ -1,6 +1,11 @@
 package org.jetbrains.plugins.template.axecore
 
 import com.deque.axe.AXE
+import com.github.optimusgang.accessibility.converter.impl.JSONConverterImpl
+import com.github.optimusgang.accessibility.dto.HTMLReport
+import com.github.optimusgang.accessibility.dto.HTMLReportCreateRequest
+import com.github.optimusgang.accessibility.dto.ProjectCreateRequest
+import com.github.optimusgang.accessibility.repository.impl.MongoProjectRepository
 import io.github.bonigarcia.wdm.WebDriverManager
 import org.json.JSONArray
 import org.json.JSONObject
@@ -9,59 +14,50 @@ import org.openqa.selenium.chrome.ChromeOptions
 import org.openqa.selenium.support.ui.ExpectedConditions
 import org.openqa.selenium.support.ui.WebDriverWait
 import java.time.Duration
+import java.time.Instant
+import java.time.LocalDateTime
 
-/**
- * Single violation item parsed from axe-core JSON response.
- */
 data class AxeViolation(
     val id: String,
     val impact: String,
     val help: String,
     val helpUrl: String,
     val description: String,
-    val affectedHtml: List<String>,    // HTML snippets of affected nodes
-    val failureSummaries: List<String> // failure summaries per node
+    val affectedHtml: List<String>,
+    val failureSummaries: List<String>
 )
 
-/**
- * Full result returned by AxeRunner.analyze().
- * Contains both structured data and the raw JSON for further use.
- */
 data class AxeResult(
     val url: String,
+    val projectId: String,
     val timestamp: String,
     val violationCount: Int,
     val incompleteCount: Int,
     val inapplicableCount: Int,
     val violations: List<AxeViolation>,
-    val pageSource: String,            // повний HTML сторінки
-    val rawJson: JSONObject            // full axe-core response, stripped of metadata
+    val pageSource: String,
+    val htmlReport: HTMLReport,
+    val rawJson: JSONObject
 )
 
-/**
- * Runs axe-core accessibility analysis on a given URL using headless Chrome.
- * No MongoDB, no Spring — pure analysis, returns AxeResult.
- *
- * Usage:
- *   val result = AxeRunner.analyze("https://example.com")
- *   println(result.violationCount)
- *   println(result.rawJson.toString(2))
- */
 object AxeRunner {
+
+    private val converter = JSONConverterImpl()
 
     /**
      * Analyze the given URL for accessibility violations.
+     * Saves HTML report to MongoDB via MongoProjectRepository.
      *
-     * @param url        The URL to analyze. Use http://host.docker.internal/... when running in Docker.
-     * @param chromePath Optional path to Chrome binary. Defaults to macOS path.
-     *                   Linux: "/usr/bin/google-chrome"
-     *                   macOS: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-     * @throws IllegalStateException if axe.min.js is not found in resources
-     * @throws Exception if Chrome fails to start or analysis fails
+     * @param url        URL to analyze
+     * @param projectId  must already exist in registered-projects collection
+     * @param chromePath path to Chrome binary
+     * @param mongoUri   MongoDB connection string
      */
     fun analyze(
         url: String,
-        chromePath: String = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+        projectId: String,
+        chromePath: String = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+        mongoUri: String = "mongodb+srv://user1:user1@cluster0.msdpad0.mongodb.net"
     ): AxeResult {
 
         WebDriverManager.chromedriver().setup()
@@ -80,21 +76,14 @@ object AxeRunner {
         try {
             driver.get(url)
 
-            // Wait for full page load
             WebDriverWait(driver, Duration.ofSeconds(10))
                 .until(ExpectedConditions.jsReturnsValue("return document.readyState === 'complete'"))
 
-            // Додаткова пауза для динамічного контенту
             Thread.sleep(2000)
 
-            // Load axe.min.js from resources (must be present in axe-core/src/main/resources/)
             val axeScript = AxeRunner::class.java.getResource("/axe.min.js")
-                ?: throw IllegalStateException(
-                    "axe.min.js not found in resources. " +
-                            "Copy it to axe-core/src/main/resources/axe.min.js"
-                )
+                ?: throw IllegalStateException("axe.min.js not found in resources.")
 
-            // Run axe-core analysis — виключаємо iframe щоб уникнути StaleElementReferenceException
             val response: JSONObject = AXE.Builder(driver, axeScript)
                 .options("{ \"iframes\": false }")
                 .analyze().apply {
@@ -103,10 +92,17 @@ object AxeRunner {
                     remove("toolOptions")
                 }
 
-            // Зберігаємо HTML сторінки поки driver ще відкритий
             val pageSource = driver.pageSource ?: ""
 
-            return parseResult(url, response, pageSource)
+            // Генеруємо HTML репорт через JSONConverterImpl з common
+            val htmlReport = converter.convertToHTML(response)
+
+            val result = parseResult(url, projectId, response, pageSource, htmlReport)
+
+            // Зберігаємо в MongoDB через MongoProjectRepository з common
+            saveToMongo(result, mongoUri)
+
+            return result
 
         } finally {
             driver.quit()
@@ -114,33 +110,81 @@ object AxeRunner {
     }
 
     /**
-     * Parse raw axe-core JSONObject into structured AxeResult.
+     * Create a new project in MongoDB.
+     * Потрібно викликати перед першим analyze() для цього projectId.
      */
-    private fun parseResult(url: String, response: JSONObject, pageSource: String = ""): AxeResult {
-        val violationsArray  = response.optJSONArray("violations")  ?: JSONArray()
-        val incompleteArray  = response.optJSONArray("incomplete")  ?: JSONArray()
-        val inapplicableArray = response.optJSONArray("inapplicable") ?: JSONArray()
-
-        val violations = parseViolations(violationsArray)
-
-        return AxeResult(
-            url             = response.optString("url", url),
-            timestamp       = response.optString("timestamp", ""),
-            violationCount  = violationsArray.length(),
-            incompleteCount = incompleteArray.length(),
-            inapplicableCount = inapplicableArray.length(),
-            violations      = violations,
-            pageSource      = pageSource,
-            rawJson         = response
+    fun createProject(
+        projectId: String,
+        name: String,
+        description: String,
+        mongoUri: String = "mongodb+srv://user1:user1@cluster0.msdpad0.mongodb.net"
+    ) {
+        val repo = MongoProjectRepository(connectionString = mongoUri)
+        repo.saveProject(
+            ProjectCreateRequest(
+                projectId   = projectId,
+                name        = name,
+                description = description,
+                createdAt   = LocalDateTime.now()
+            )
         )
     }
 
     /**
-     * Parse violations array into list of AxeViolation.
+     * Get all projects from MongoDB.
      */
+    fun getProjects(
+        mongoUri: String = "mongodb+srv://user1:user1@cluster0.msdpad0.mongodb.net"
+    ) = MongoProjectRepository(connectionString = mongoUri).getProjects()
+
+    // ── private ───────────────────────────────────────────────────
+
+    private fun saveToMongo(result: AxeResult, mongoUri: String) {
+        try {
+            val repo = MongoProjectRepository(connectionString = mongoUri)
+            repo.saveHTMLReport(
+                HTMLReportCreateRequest(
+                    html         = result.htmlReport.htmlValue,
+                    inapplicable = result.inapplicableCount,
+                    incomplete   = result.incompleteCount,
+                    violations   = result.violationCount,
+                    projectId    = result.projectId,
+                    createdAt    = Instant.now()
+                )
+            )
+        } catch (e: Exception) {
+            // MongoDB недоступна — не блокуємо аналіз
+            println("Could not save to MongoDB: ${e.message}")
+        }
+    }
+
+    private fun parseResult(
+        url: String,
+        projectId: String,
+        response: JSONObject,
+        pageSource: String,
+        htmlReport: HTMLReport
+    ): AxeResult {
+        val violationsArray   = response.optJSONArray("violations")   ?: JSONArray()
+        val incompleteArray   = response.optJSONArray("incomplete")   ?: JSONArray()
+        val inapplicableArray = response.optJSONArray("inapplicable") ?: JSONArray()
+
+        return AxeResult(
+            url               = response.optString("url", url),
+            projectId         = projectId,
+            timestamp         = response.optString("timestamp", ""),
+            violationCount    = violationsArray.length(),
+            incompleteCount   = incompleteArray.length(),
+            inapplicableCount = inapplicableArray.length(),
+            violations        = parseViolations(violationsArray),
+            pageSource        = pageSource,
+            htmlReport        = htmlReport,
+            rawJson           = response
+        )
+    }
+
     private fun parseViolations(violationsArray: JSONArray): List<AxeViolation> {
         val result = mutableListOf<AxeViolation>()
-
         for (i in 0 until violationsArray.length()) {
             val v = violationsArray.getJSONObject(i)
             val nodesArray = v.optJSONArray("nodes") ?: JSONArray()
@@ -156,45 +200,40 @@ object AxeRunner {
 
             result.add(
                 AxeViolation(
-                    id          = v.optString("id", ""),
-                    impact      = v.optString("impact", ""),
-                    help        = v.optString("help", ""),
-                    helpUrl     = v.optString("helpUrl", ""),
-                    description = v.optString("description", ""),
+                    id               = v.optString("id", ""),
+                    impact           = v.optString("impact", ""),
+                    help             = v.optString("help", ""),
+                    helpUrl          = v.optString("helpUrl", ""),
+                    description      = v.optString("description", ""),
                     affectedHtml     = affectedHtml,
                     failureSummaries = failureSummaries
                 )
             )
         }
-
         return result
     }
 
-    /**
-     * Serialize AxeResult to a clean JSON string suitable for
-     * sending to a backend, logging, or displaying in the plugin UI.
-     */
     fun toJson(result: AxeResult): String {
-        val output = JSONObject().apply {
-            put("url", result.url)
-            put("timestamp", result.timestamp)
-            put("violationCount", result.violationCount)
-            put("incompleteCount", result.incompleteCount)
+        return JSONObject().apply {
+            put("url",               result.url)
+            put("projectId",         result.projectId)
+            put("timestamp",         result.timestamp)
+            put("violationCount",    result.violationCount)
+            put("incompleteCount",   result.incompleteCount)
             put("inapplicableCount", result.inapplicableCount)
             put("violations", JSONArray().also { arr ->
                 result.violations.forEach { v ->
                     arr.put(JSONObject().apply {
-                        put("id", v.id)
-                        put("impact", v.impact)
-                        put("help", v.help)
-                        put("helpUrl", v.helpUrl)
-                        put("description", v.description)
-                        put("affectedHtml", JSONArray(v.affectedHtml))
+                        put("id",               v.id)
+                        put("impact",           v.impact)
+                        put("help",             v.help)
+                        put("helpUrl",          v.helpUrl)
+                        put("description",      v.description)
+                        put("affectedHtml",     JSONArray(v.affectedHtml))
                         put("failureSummaries", JSONArray(v.failureSummaries))
                     })
                 }
             })
-        }
-        return output.toString(2)
+        }.toString(2)
     }
 }

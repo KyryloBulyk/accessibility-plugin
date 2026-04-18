@@ -13,10 +13,10 @@ import java.time.ZoneOffset
 import java.util.Date
 
 class MongoProjectRepository(
-    connectionString: String,
-    databaseName: String,
-    projectCollectionName: String = "projects",
-    htmlReportCollectionName: String = "html_reports",
+    connectionString: String = "mongodb+srv://user1:user1@cluster0.msdpad0.mongodb.net",
+    databaseName: String = "analysis",
+    projectCollectionName: String = "registered-projects",
+    htmlReportCollectionName: String = "project-reports",
     mongoClient: MongoClient = MongoClients.create(connectionString)
 ) : ProjectRepository {
 
