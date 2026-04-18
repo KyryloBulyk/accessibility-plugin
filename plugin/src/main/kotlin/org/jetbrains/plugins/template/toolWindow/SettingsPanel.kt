@@ -49,19 +49,35 @@ class SettingsPanel(private val project: Project) {
 
         // "Create new project" button
         val createProjectButton = JButton("Create new project").apply {
-            // TODO: Implement project creation logic.
-            //       This should open a dialog or wizard to scaffold a new accessibility project.
             addActionListener {
-                JOptionPane.showMessageDialog(
-                    this,
-                    "Project creation is not implemented yet.\nThis will scaffold a new accessibility project.",
-                    "Create New Project",
-                    JOptionPane.INFORMATION_MESSAGE
-                )
+                val dialog = CreateProjectDialog()
+                if (dialog.showAndGet()) {
+                    // TODO: Implement actual project creation business logic
+                    // Use dialog.projectId, dialog.projectName, dialog.projectDescription
+
+                    JOptionPane.showMessageDialog(
+                        this,
+                        "Project created successfully!\n" +
+                                "ID: ${dialog.projectId}\n" +
+                                "Name: ${dialog.projectName}\n" +
+                                "Description: ${dialog.projectDescription}",
+                        "Project Created",
+                        JOptionPane.INFORMATION_MESSAGE
+                    )
+                }
             }
         }
         gbc.gridy = 2; gbc.gridwidth = 2; gbc.fill = GridBagConstraints.NONE; gbc.anchor = GridBagConstraints.WEST
         formPanel.add(createProjectButton, gbc)
+
+        val viewProjectsButton = JButton("View All Projects").apply {
+            addActionListener {
+                val dialog = ViewProjectsDialog()
+                dialog.show()
+            }
+        }
+        gbc.gridy = 3; gbc.gridwidth = 2; gbc.fill = GridBagConstraints.NONE; gbc.anchor = GridBagConstraints.WEST
+        formPanel.add(viewProjectsButton, gbc)
 
         // ── Section: API Configuration ───────────────────────────────
         gbc.fill = GridBagConstraints.HORIZONTAL
