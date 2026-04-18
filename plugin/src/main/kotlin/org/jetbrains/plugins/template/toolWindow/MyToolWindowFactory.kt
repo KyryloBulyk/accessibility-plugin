@@ -22,17 +22,18 @@ class MyToolWindowFactory : ToolWindowFactory, DumbAware {
         val contentFactory = ContentFactory.getInstance()
         val contentManager = toolWindow.contentManager
 
-        // Tab 1: Analysis — real axe-core integration
-        val analysisContent = contentFactory.createContent(
-            AnalysisPanel(project).getContent(),
-            "Analysis",
+        // Tab 2: створюємо першим, щоб передати reference в AnalysisPanel
+        val suggestionsPanel = SuggestionsPanel(project)
+        val suggestionsContent = contentFactory.createContent(
+            suggestionsPanel.getContent(),
+            "Suggestions",
             false
         ).also { it.isCloseable = false }
 
-        // Tab 2: Suggestions — issue list + OpenAI diff view
-        val suggestionsContent = contentFactory.createContent(
-            SuggestionsPanel(project).getContent(),
-            "Suggestions",
+// Tab 1: передаємо suggestionsPanel
+        val analysisContent = contentFactory.createContent(
+            AnalysisPanel(project, suggestionsPanel).getContent(),
+            "Analysis",
             false
         ).also { it.isCloseable = false }
 

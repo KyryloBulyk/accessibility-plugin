@@ -35,7 +35,8 @@ import javax.swing.border.EmptyBorder
  * Runs AxeRunner.analyze() on a background thread (pooled) and
  * updates the UI on the EDT via SwingUtilities.invokeLater().
  */
-class AnalysisPanel(private val project: Project) {
+// змінити клас на:
+class AnalysisPanel(private val project: Project, private val suggestionsPanel: SuggestionsPanel? = null) {
 
     // ── Colors ───────────────────────────────────────────────────────
     companion object {
@@ -169,6 +170,7 @@ class AnalysisPanel(private val project: Project) {
                 )
 
                 lastResult = result
+                suggestionsPanel?.updateResult(result)
                 log.info("OptimusPlugin: Analysis complete — ${result.violationCount} violations")
 
                 // Update UI on EDT
