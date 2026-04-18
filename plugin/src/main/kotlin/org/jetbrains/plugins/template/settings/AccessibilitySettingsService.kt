@@ -42,4 +42,6 @@ class AccessibilitySettingsState : BaseState() {
     //       Storing API keys in plain XML is NOT secure — this is a temporary mock.
     /** OpenAI API key (temporary plain-text storage) */
     var openAiApiKey by string("")
+
+    var mongoUri by string("")
 }

@@ -163,7 +163,9 @@ class AnalysisPanel(private val project: Project) {
                 val result = AxeRunner.analyze(
                     url       = validUrl,
                     projectId = AccessibilitySettingsService.getInstance(project).state.selectedProjectId
-                        .orEmpty().takeIf { it.isNotBlank() } ?: "default"
+                        .orEmpty().takeIf { it.isNotBlank() } ?: "default",
+                    mongoUri  = AccessibilitySettingsService.getInstance(project).state.mongoUri
+                        .orEmpty().takeIf { it.isNotBlank() }
                 )
 
                 lastResult = result
@@ -232,9 +234,9 @@ class AnalysisPanel(private val project: Project) {
         contentPanel.removeAll()
         val label = JBLabel(
             "<html><center><b style='font-size:14px'>Optimus Plugin — Accessibility Analysis</b><br/><br/>" +
-            "Enter your project URL above and click <b>Analyze</b><br/>" +
-            "to run an axe-core accessibility scan.<br/><br/>" +
-            "<span style='color:gray'>Requires Google Chrome installed on this machine.</span></center></html>",
+                    "Enter your project URL above and click <b>Analyze</b><br/>" +
+                    "to run an axe-core accessibility scan.<br/><br/>" +
+                    "<span style='color:gray'>Requires Google Chrome installed on this machine.</span></center></html>",
             SwingConstants.CENTER
         ).apply {
             alignmentX = Component.CENTER_ALIGNMENT
@@ -252,7 +254,7 @@ class AnalysisPanel(private val project: Project) {
         contentPanel.removeAll()
         val label = JBLabel(
             "<html><center><b>Scanning…</b><br/><br/>$url<br/><br/>" +
-            "<span style='color:gray'>This may take 10–30 seconds while Chrome loads the page.</span></center></html>",
+                    "<span style='color:gray'>This may take 10–30 seconds while Chrome loads the page.</span></center></html>",
             SwingConstants.CENTER
         ).apply {
             alignmentX = Component.CENTER_ALIGNMENT
@@ -270,7 +272,7 @@ class AnalysisPanel(private val project: Project) {
         contentPanel.removeAll()
         val label = JBLabel(
             "<html><center><b style='color:#CC0000'>⚠ Error</b><br/><br/>" +
-            message.replace("\n", "<br/>") + "</center></html>",
+                    message.replace("\n", "<br/>") + "</center></html>",
             SwingConstants.CENTER
         ).apply {
             alignmentX = Component.CENTER_ALIGNMENT
@@ -567,10 +569,15 @@ class AnalysisPanel(private val project: Project) {
             })
             if (description.isNotBlank()) {
                 add(Box.createVerticalStrut(2))
-                add(JBLabel("<html>$description</html>").apply {
+                add(JBLabel(escapeHtml(description)).apply {
                     alignmentX = Component.LEFT_ALIGNMENT
                     maximumSize = Dimension(Int.MAX_VALUE, Int.MAX_VALUE)
                 })
             }
         }
+
+    private fun escapeHtml(text: String): String = text
+        .replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
 }
