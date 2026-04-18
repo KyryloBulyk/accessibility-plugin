@@ -90,4 +90,12 @@ class AccessibilityProjectManager(private val project: Project) {
         val idx = localProjects.indexOfFirst { it.id.equals(p.id, ignoreCase = true) }
         if (idx >= 0) localProjects[idx] = p else localProjects.add(p)
     }
+
+    fun clearSelectedProject() {
+        val state = settingsService.state
+        state.selectedProjectId = ""
+        state.selectedProjectName = ""
+        state.selectedProjectDescription = ""
+        state.intIncrementModificationCount()
+    }
 }
