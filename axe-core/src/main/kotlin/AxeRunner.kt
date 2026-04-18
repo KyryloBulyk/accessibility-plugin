@@ -221,19 +221,48 @@ object AxeRunner {
             put("violationCount",    result.violationCount)
             put("incompleteCount",   result.incompleteCount)
             put("inapplicableCount", result.inapplicableCount)
-            put("violations", JSONArray().also { arr ->
-                result.violations.forEach { v ->
-                    arr.put(JSONObject().apply {
-                        put("id",               v.id)
-                        put("impact",           v.impact)
-                        put("help",             v.help)
-                        put("helpUrl",          v.helpUrl)
-                        put("description",      v.description)
-                        put("affectedHtml",     JSONArray(v.affectedHtml))
-                        put("failureSummaries", JSONArray(v.failureSummaries))
-                    })
-                }
-            })
+            put("violations",  serializeViolations(result.rawJson.optJSONArray("violations")  ?: JSONArray()))
+            put("incomplete",  serializeViolations(result.rawJson.optJSONArray("incomplete")  ?: JSONArray()))
+            put("inapplicable",serializeInapplicable(result.rawJson.optJSONArray("inapplicable") ?: JSONArray()))
         }.toString(2)
+    }
+
+    private fun serializeViolations(arr: JSONArray): JSONArray {
+        val out = JSONArray()
+        for (i in 0 until arr.length()) {
+            val v = arr.getJSONObject(i)
+            val nodes = v.optJSONArray("nodes") ?: JSONArray()
+            val affectedHtml = JSONArray()
+            val failureSummaries = JSONArray()
+            for (j in 0 until nodes.length()) {
+                val node = nodes.getJSONObject(j)
+                node.optString("html").takeIf { it.isNotBlank() }?.let { affectedHtml.put(it) }
+                node.optString("failureSummary").takeIf { it.isNotBlank() }?.let { failureSummaries.put(it) }
+            }
+            out.put(JSONObject().apply {
+                put("id",               v.optString("id"))
+                put("impact",           v.optString("impact"))
+                put("help",             v.optString("help"))
+                put("helpUrl",          v.optString("helpUrl"))
+                put("description",      v.optString("description"))
+                put("affectedHtml",     affectedHtml)
+                put("failureSummaries", failureSummaries)
+            })
+        }
+        return out
+    }
+
+    private fun serializeInapplicable(arr: JSONArray): JSONArray {
+        val out = JSONArray()
+        for (i in 0 until arr.length()) {
+            val v = arr.getJSONObject(i)
+            out.put(JSONObject().apply {
+                put("id",          v.optString("id"))
+                put("help",        v.optString("help"))
+                put("helpUrl",     v.optString("helpUrl"))
+                put("description", v.optString("description"))
+            })
+        }
+        return out
     }
 }
