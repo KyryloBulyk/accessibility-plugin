@@ -7,15 +7,14 @@ import com.intellij.openapi.wm.ToolWindowFactory
 import com.intellij.ui.content.ContentFactory
 
 /**
- * Factory that creates the AccessForge tool window.
+ * Factory that creates the Optimus Plugin tool window.
  *
- * Registers three Content tabs via ContentManager (the IntelliJ Platform best practice):
- *   1. Analysis   — displays the accessibility report
- *   2. Suggestions — category filter + issue list + AI-suggested diff
- *   3. Settings   — plugin configuration (API key, project URL, etc.)
+ * Registers three Content tabs via ContentManager (IntelliJ Platform best practice):
+ *   1. Analysis    — runs axe-core and displays the accessibility report
+ *   2. Suggestions — category filter + issue list + AI-suggested diff view
+ *   3. Settings    — plugin configuration (API key, project URL, etc.)
  *
  * The tool window is anchored to the RIGHT side of the IDE (configured in plugin.xml).
- * The close button (X) is provided by the IDE automatically for the tool window.
  */
 class MyToolWindowFactory : ToolWindowFactory, DumbAware {
 
@@ -23,31 +22,27 @@ class MyToolWindowFactory : ToolWindowFactory, DumbAware {
         val contentFactory = ContentFactory.getInstance()
         val contentManager = toolWindow.contentManager
 
-        // Tab 1: Analysis
+        // Tab 1: Analysis — real axe-core integration
         val analysisContent = contentFactory.createContent(
             AnalysisPanel(project).getContent(),
             "Analysis",
-            false // isLockable
-        )
-        analysisContent.isCloseable = false
+            false
+        ).also { it.isCloseable = false }
 
-        // Tab 2: Suggestions
+        // Tab 2: Suggestions — issue list + OpenAI diff view
         val suggestionsContent = contentFactory.createContent(
             SuggestionsPanel(project).getContent(),
             "Suggestions",
             false
-        )
-        suggestionsContent.isCloseable = false
+        ).also { it.isCloseable = false }
 
-        // Tab 3: Settings
+        // Tab 3: Settings — API key, project URL, create project
         val settingsContent = contentFactory.createContent(
             SettingsPanel(project).getContent(),
             "Settings",
             false
-        )
-        settingsContent.isCloseable = false
+        ).also { it.isCloseable = false }
 
-        // Add tabs in the desired order
         contentManager.addContent(analysisContent)
         contentManager.addContent(suggestionsContent)
         contentManager.addContent(settingsContent)
