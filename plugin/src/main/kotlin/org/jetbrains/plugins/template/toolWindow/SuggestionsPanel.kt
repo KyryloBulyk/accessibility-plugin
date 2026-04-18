@@ -1,6 +1,5 @@
 package org.jetbrains.plugins.template.toolWindow
 
-import com.github.optimusgang.accessibility.parser.impl.HTMLParserImpl
 import com.intellij.diff.DiffContentFactory
 import com.intellij.diff.DiffManager
 import com.intellij.diff.requests.SimpleDiffRequest
@@ -65,7 +64,6 @@ class SuggestionsPanel(private val project: Project) {
 
     // ── Mutable state ────────────────────────────────────────────────
     private var lastResult: AxeResult? = null
-    private val htmlParser = HTMLParserImpl()
 
     // class-level so updateResult can trigger a reload
     private val listModel = DefaultListModel<SuggestionItem>()
@@ -174,7 +172,7 @@ class SuggestionsPanel(private val project: Project) {
                         title        = v.help,
                         impact       = v.impact,
                         affectedCount = v.affectedHtml.size,
-                        originalHtml = v.affectedHtml.firstOrNull() ?: "",
+                        originalHtml = v.affectedHtml.joinToString("\n\n"),
                         violation    = v
                     )
                 }
@@ -266,20 +264,16 @@ class SuggestionsPanel(private val project: Project) {
             }
 
             // Parse HTML report sections for richer context
-            val reportHtml    = lastResult?.htmlReport?.htmlValue ?: ""
-            val reportSections = htmlParser.extractSections(reportHtml)
-
-            getFixButton.isEnabled = false
+            getFixButton.isEnabled   = false
             openDiffButton.isEnabled = false
-            statusLabel.text = "Calling LLM…"
+            statusLabel.text         = "Calling LLM…"
             showCentre(placeholderLabel)
 
             ApplicationManager.getApplication().executeOnPooledThread {
                 try {
                     val fixedHtml = callOpenAiFix(
-                        apiKey        = apiKey,
-                        violation     = violation,
-                        htmlContext   = reportSections.violationsSection ?: ""
+                        apiKey    = apiKey,
+                        violation = violation
                     )
 
                     item.fixedHtml = fixedHtml
@@ -338,33 +332,64 @@ class SuggestionsPanel(private val project: Project) {
      */
     private fun callOpenAiFix(
         apiKey: String,
-        violation: AxeViolation,
-        htmlContext: String
+        violation: AxeViolation
     ): String {
-        val prompt = buildString {
-            appendLine("You are an accessibility expert. Fix the following HTML snippet to resolve the described WCAG violation. Provide clear suggestion and understnad that the most issues related in code with <main> wraptting ant etc")
-            appendLine()
-            appendLine("## Violation")
-            appendLine("ID: ${violation.id}")
-            appendLine("Rule: ${violation.help}")
-            appendLine("Description: ${violation.description}")
-            appendLine("Impact: ${violation.impact}")
-            appendLine()
-            appendLine("## Affected HTML")
-            appendLine(violation.affectedHtml.firstOrNull() ?: "(none)")
-            if (htmlContext.isNotBlank()) {
+        val landmarkViolationIds = setOf("region", "landmark-one-main",
+            "landmark-no-duplicate-main", "landmark-no-duplicate-contentinfo",
+            "landmark-unique", "bypass")
+
+        val isLandmarkViolation = violation.id in landmarkViolationIds
+
+        val prompt = if (isLandmarkViolation) {
+            val numbered = violation.affectedHtml
+                .mapIndexed { i, html -> "Snippet ${i + 1}:\n$html" }
+                .joinToString("\n\n")
+            buildString {
+                appendLine("You are an accessibility expert.")
                 appendLine()
-                appendLine("## Report Context (surrounding violations section)")
-                // Trim to avoid exceeding token limit
-                appendLine(htmlContext.take(3000))
+                appendLine("## Violation")
+                appendLine("ID: ${violation.id}")
+                appendLine("Rule: ${violation.help}")
+                appendLine("Description: ${violation.description}")
+                appendLine("Failure reason: ${violation.failureSummaries.firstOrNull() ?: "see rule description"}")
+                appendLine()
+                appendLine("## Your task")
+                appendLine("Each snippet below is NOT contained in a landmark region. Fix each one by wrapping it in the appropriate landmark element (e.g. <main>, <nav>, <section aria-label=\"...\">, <aside>).")
+                appendLine("- Choose the landmark that best matches the content of each snippet.")
+                appendLine("- Do NOT merge snippets together — fix each one separately.")
+                appendLine("- Return all ${violation.affectedHtml.size} fixed snippets in the same order, each labeled 'Snippet N:' followed by the fixed HTML.")
+                appendLine("- No explanation, no markdown fences.")
+                appendLine()
+                appendLine("## Snippets to fix")
+                appendLine(numbered)
             }
-            appendLine()
-            appendLine("Return ONLY the corrected HTML snippet. No explanation, no markdown fences, no extra text.")
+        } else {
+            // For element-level violations: fix the first affected snippet directly.
+            val snippet = violation.affectedHtml.firstOrNull() ?: "(none)"
+            buildString {
+                appendLine("You are an accessibility expert performing a minimal HTML fix.")
+                appendLine()
+                appendLine("## RULES")
+                appendLine("- Fix ONLY the snippet shown. Do not add any surrounding page structure.")
+                appendLine("- Make the smallest possible change: add/fix an attribute, change a tag, add aria-* text.")
+                appendLine("- Do NOT wrap in <html>, <body>, <main>, or any container not already present.")
+                appendLine("- Return ONLY the fixed snippet. No explanation, no markdown fences. All code will be on differnce window")
+                appendLine()
+                appendLine("## Violation")
+                appendLine("ID: ${violation.id}")
+                appendLine("Rule: ${violation.help}")
+                appendLine("Description: ${violation.description}")
+                appendLine("Impact: ${violation.impact}")
+                appendLine("Failure reason: ${violation.failureSummaries.firstOrNull() ?: "see rule description"}")
+                appendLine()
+                appendLine("## Snippet to fix")
+                appendLine(snippet)
+            }
         }
 
         val requestBody = JSONObject().apply {
             put("model", "gpt-4o")
-            put("max_tokens", 512)
+            put("max_tokens", 4096)
             put("messages", JSONArray().apply {
                 put(JSONObject().apply {
                     put("role", "system")
