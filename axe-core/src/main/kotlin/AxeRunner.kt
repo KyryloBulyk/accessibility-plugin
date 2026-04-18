@@ -46,18 +46,19 @@ object AxeRunner {
 
     /**
      * Analyze the given URL for accessibility violations.
-     * Saves HTML report to MongoDB via MongoProjectRepository.
      *
      * @param url        URL to analyze
-     * @param projectId  must already exist in registered-projects collection
+     * @param projectId  project identifier
      * @param chromePath path to Chrome binary
-     * @param mongoUri   MongoDB connection string
+     * @param mongoUri   optional MongoDB URI.
+     *                   - null (default) → solo dev mode, result stays in memory only
+     *                   - provided       → saves report to MongoDB under projectId for team access
      */
     fun analyze(
         url: String,
         projectId: String,
         chromePath: String = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-        mongoUri: String = "mongodb+srv://user1:user1@cluster0.msdpad0.mongodb.net"
+        mongoUri: String? = null
     ): AxeResult {
 
         WebDriverManager.chromedriver().setup()
@@ -93,14 +94,13 @@ object AxeRunner {
                 }
 
             val pageSource = driver.pageSource ?: ""
-
-            // Генеруємо HTML репорт через JSONConverterImpl з common
             val htmlReport = converter.convertToHTML(response)
-
             val result = parseResult(url, projectId, response, pageSource, htmlReport)
 
-            // Зберігаємо в MongoDB через MongoProjectRepository з common
-            saveToMongo(result, mongoUri)
+            // Зберігаємо тільки якщо mongoUri вказаний — team режим
+            if (mongoUri != null) {
+                saveToMongo(result, mongoUri)
+            }
 
             return result
 
@@ -111,38 +111,31 @@ object AxeRunner {
 
     /**
      * Create a new project in MongoDB.
-     * Потрібно викликати перед першим analyze() для цього projectId.
+     * Потрібно викликати перед першим team analyze() для цього projectId.
      */
     fun createProject(
         projectId: String,
         name: String,
         description: String,
-        mongoUri: String = "mongodb+srv://user1:user1@cluster0.msdpad0.mongodb.net"
+        mongoUri: String
     ) {
         val repo = MongoProjectRepository(connectionString = mongoUri)
-        repo.saveProject(
-            ProjectCreateRequest(
-                projectId   = projectId,
-                name        = name,
-                description = description,
-                createdAt   = LocalDateTime.now()
-            )
-        )
+        repo.saveProject(ProjectCreateRequest(
+            projectId   = projectId,
+            name        = name,
+            description = description,
+            createdAt   = LocalDateTime.now()
+        ))
     }
 
-    /**
-     * Get all projects from MongoDB.
-     */
-    fun getProjects(
-        mongoUri: String = "mongodb+srv://user1:user1@cluster0.msdpad0.mongodb.net"
-    ) = MongoProjectRepository(connectionString = mongoUri).getProjects()
+    fun getProjects(mongoUri: String) =
+        MongoProjectRepository(connectionString = mongoUri).getProjects()
 
-    // ── private ───────────────────────────────────────────────────
+    // ── private ───────────────────────────────────────────────────────
 
     private fun saveToMongo(result: AxeResult, mongoUri: String) {
         try {
-            val repo = MongoProjectRepository(connectionString = mongoUri)
-            repo.saveHTMLReport(
+            MongoProjectRepository(connectionString = mongoUri).saveHTMLReport(
                 HTMLReportCreateRequest(
                     html         = result.htmlReport.htmlValue,
                     inapplicable = result.inapplicableCount,
@@ -153,7 +146,6 @@ object AxeRunner {
                 )
             )
         } catch (e: Exception) {
-            // MongoDB недоступна — не блокуємо аналіз
             println("Could not save to MongoDB: ${e.message}")
         }
     }
@@ -188,27 +180,22 @@ object AxeRunner {
         for (i in 0 until violationsArray.length()) {
             val v = violationsArray.getJSONObject(i)
             val nodesArray = v.optJSONArray("nodes") ?: JSONArray()
-
             val affectedHtml = mutableListOf<String>()
             val failureSummaries = mutableListOf<String>()
-
             for (j in 0 until nodesArray.length()) {
                 val node = nodesArray.getJSONObject(j)
                 node.optString("html").takeIf { it.isNotBlank() }?.let { affectedHtml.add(it) }
                 node.optString("failureSummary").takeIf { it.isNotBlank() }?.let { failureSummaries.add(it) }
             }
-
-            result.add(
-                AxeViolation(
-                    id               = v.optString("id", ""),
-                    impact           = v.optString("impact", ""),
-                    help             = v.optString("help", ""),
-                    helpUrl          = v.optString("helpUrl", ""),
-                    description      = v.optString("description", ""),
-                    affectedHtml     = affectedHtml,
-                    failureSummaries = failureSummaries
-                )
-            )
+            result.add(AxeViolation(
+                id               = v.optString("id", ""),
+                impact           = v.optString("impact", ""),
+                help             = v.optString("help", ""),
+                helpUrl          = v.optString("helpUrl", ""),
+                description      = v.optString("description", ""),
+                affectedHtml     = affectedHtml,
+                failureSummaries = failureSummaries
+            ))
         }
         return result
     }
@@ -221,9 +208,9 @@ object AxeRunner {
             put("violationCount",    result.violationCount)
             put("incompleteCount",   result.incompleteCount)
             put("inapplicableCount", result.inapplicableCount)
-            put("violations",  serializeViolations(result.rawJson.optJSONArray("violations")  ?: JSONArray()))
-            put("incomplete",  serializeViolations(result.rawJson.optJSONArray("incomplete")  ?: JSONArray()))
-            put("inapplicable",serializeInapplicable(result.rawJson.optJSONArray("inapplicable") ?: JSONArray()))
+            put("violations",   serializeViolations(result.rawJson.optJSONArray("violations")   ?: JSONArray()))
+            put("incomplete",   serializeViolations(result.rawJson.optJSONArray("incomplete")   ?: JSONArray()))
+            put("inapplicable", serializeInapplicable(result.rawJson.optJSONArray("inapplicable") ?: JSONArray()))
         }.toString(2)
     }
 
