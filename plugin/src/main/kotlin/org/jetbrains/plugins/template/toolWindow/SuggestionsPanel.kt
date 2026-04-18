@@ -299,7 +299,7 @@ class SuggestionsPanel(private val project: Project) {
         // ── Wiring: "Open in Diff Viewer" ────────────────────────────
         openDiffButton.addActionListener {
             val item     = issueList.selectedValue ?: return@addActionListener
-            val original = item.originalHtml
+            val original = prettyPrintHtml(item.originalHtml)
             val fixed    = item.fixedHtml ?: return@addActionListener
 
             val factory  = DiffContentFactory.getInstance()
@@ -341,9 +341,7 @@ class SuggestionsPanel(private val project: Project) {
         val isLandmarkViolation = violation.id in landmarkViolationIds
 
         val prompt = if (isLandmarkViolation) {
-            val numbered = violation.affectedHtml
-                .mapIndexed { i, html -> "Snippet ${i + 1}:\n$html" }
-                .joinToString("\n\n")
+            val snippets = violation.affectedHtml.joinToString("\n\n")
             buildString {
                 appendLine("You are an accessibility expert.")
                 appendLine()
@@ -354,14 +352,14 @@ class SuggestionsPanel(private val project: Project) {
                 appendLine("Failure reason: ${violation.failureSummaries.firstOrNull() ?: "see rule description"}")
                 appendLine()
                 appendLine("## Your task")
-                appendLine("Each snippet below is NOT contained in a landmark region. Fix each one by wrapping it in the appropriate landmark element (e.g. <main>, <nav>, <section aria-label=\"...\">, <aside>).")
-                appendLine("- Choose the landmark that best matches the content of each snippet.")
-                appendLine("- Do NOT merge snippets together — fix each one separately.")
-                appendLine("- Return all ${violation.affectedHtml.size} fixed snippets in the same order, each labeled 'Snippet N:' followed by the fixed HTML.")
-                appendLine("- No explanation, no markdown fences.")
+                appendLine("Each snippet below is not contained in a landmark region. Wrap each one in the appropriate landmark element (<main>, <nav>, <section aria-label=\"...\">, <aside>, etc.).")
+                appendLine("- Fix each snippet independently — do NOT merge them.")
+                appendLine("- Return ONLY the fixed snippets separated by a blank line, in the same order.")
+                appendLine("- Pretty-print the HTML with 2-space indentation — each tag on its own line.")
+                appendLine("- No labels, no explanation, no markdown fences.")
                 appendLine()
-                appendLine("## Snippets to fix")
-                appendLine(numbered)
+                appendLine("## Snippets")
+                appendLine(snippets)
             }
         } else {
             // For element-level violations: fix the first affected snippet directly.
@@ -373,7 +371,8 @@ class SuggestionsPanel(private val project: Project) {
                 appendLine("- Fix ONLY the snippet shown. Do not add any surrounding page structure.")
                 appendLine("- Make the smallest possible change: add/fix an attribute, change a tag, add aria-* text.")
                 appendLine("- Do NOT wrap in <html>, <body>, <main>, or any container not already present.")
-                appendLine("- Return ONLY the fixed snippet. No explanation, no markdown fences. All code will be on differnce window")
+                appendLine("- Return ONLY the fixed snippet. No explanation, no markdown fences.")
+                appendLine("- Pretty-print the HTML with 2-space indentation — each tag on its own line.")
                 appendLine()
                 appendLine("## Violation")
                 appendLine("ID: ${violation.id}")
@@ -393,7 +392,7 @@ class SuggestionsPanel(private val project: Project) {
             put("messages", JSONArray().apply {
                 put(JSONObject().apply {
                     put("role", "system")
-                    put("content", "You are an accessibility expert. Return only the fixed HTML snippet, nothing else.")
+                    put("content", "You are an accessibility expert. Return only the fixed HTML snippet, pretty-printed with 2-space indentation. Nothing else.")
                 })
                 put(JSONObject().apply {
                     put("role", "user")
@@ -435,10 +434,40 @@ class SuggestionsPanel(private val project: Project) {
 
     private fun buildPreviewText(original: String, fixed: String) = buildString {
         appendLine("── ORIGINAL ──────────────────────────────────────")
-        appendLine(original)
+        appendLine(prettyPrintHtml(original))
         appendLine()
         appendLine("── SUGGESTED FIX ─────────────────────────────────")
         appendLine(fixed)
+    }
+
+    /**
+     * Pretty-prints a single-line HTML snippet by splitting on tag boundaries.
+     * Uses a regex that matches full tags (including attribute values that may
+     * contain >) so it doesn't break on e.g. style="background: rgb(0,0,0)".
+     */
+    private fun prettyPrintHtml(html: String): String {
+        if (html.lines().size > 1) return html  // already formatted
+        val sb = StringBuilder()
+        var indent = 0
+        // Match either a full tag or a text node between tags
+        val tagRegex = Regex("""<[^>]*(?:"[^"]*"[^>]*)*>|[^<]+""")
+        for (token in tagRegex.findAll(html).map { it.value.trim() }.filter { it.isNotEmpty() }) {
+            when {
+                token.startsWith("</") -> {
+                    indent = maxOf(0, indent - 1)
+                    sb.appendLine("  ".repeat(indent) + token)
+                }
+                token.endsWith("/>") || Regex("""^<(br|hr|img|input|meta|link)[\s>]""", RegexOption.IGNORE_CASE).containsMatchIn(token) -> {
+                    sb.appendLine("  ".repeat(indent) + token)
+                }
+                token.startsWith("<") -> {
+                    sb.appendLine("  ".repeat(indent) + token)
+                    indent++
+                }
+                else -> sb.appendLine("  ".repeat(indent) + token)
+            }
+        }
+        return sb.toString().trimEnd()
     }
 
     // ── Cell Renderer ────────────────────────────────────────────────
