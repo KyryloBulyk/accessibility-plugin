@@ -8,4 +8,5 @@ kotlin {
 
 dependencies {
     implementation(kotlin("stdlib"))
+    implementation("com.deque:axe-selenium:3.0")
 }
