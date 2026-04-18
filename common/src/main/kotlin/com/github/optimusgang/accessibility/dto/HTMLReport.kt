@@ -1,4 +1,9 @@
-package com.github.optimusgang.accessibility.dto;
+package com.github.optimusgang.accessibility.dto
 
-public record HTMLReport(String htmlValue, Integer inapplicableCount, Integer incompleteCount, Integer violations) {
-}
+data class HTMLReport(
+    val htmlValue: String,
+    val inapplicableCount: Int,
+    val incompleteCount: Int,
+    val violations: Int
+)
+
