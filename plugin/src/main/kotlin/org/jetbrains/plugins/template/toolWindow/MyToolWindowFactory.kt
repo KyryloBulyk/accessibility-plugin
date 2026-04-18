@@ -1,8 +1,5 @@
 package org.jetbrains.plugins.template.toolWindow
 
-import com.github.optimusgang.accessibility.converter.JSONConverter
-import com.github.optimusgang.accessibility.converter.impl.JSONConverterImpl
-import com.github.optimusgang.accessibility.dto.HTMLReport
 import com.intellij.diff.DiffManager
 import com.intellij.diff.DiffContentFactory
 import com.intellij.diff.requests.SimpleDiffRequest
