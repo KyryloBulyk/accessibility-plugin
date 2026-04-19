@@ -268,7 +268,7 @@ class SuggestionsPanel(private val project: Project) {
 
             // Re-use cached fix if already fetched
             if (item.fixedHtml != null) {
-                showCentre(buildResultTabs(project, item, diffPreviewArea))
+                showCentre(buildResultTabs(project, item))
                 openDiffButton.isEnabled = true
                 return@addActionListener
             }
@@ -292,7 +292,7 @@ class SuggestionsPanel(private val project: Project) {
                     item.wcagInfo  = wcagInfo
 
                     SwingUtilities.invokeLater {
-                        showCentre(buildResultTabs(project, item, diffPreviewArea))
+                        showCentre(buildResultTabs(project, item))
                         openDiffButton.isEnabled = true
                         getFixButton.isEnabled   = true
                         statusLabel.text         = "Fix ready."
@@ -312,7 +312,7 @@ class SuggestionsPanel(private val project: Project) {
             val item = issueList.selectedValue ?: return@addActionListener
 
             if (item.wcagInfo != null) {
-                showCentre(buildResultTabs(project, item, null))
+                showCentre(buildResultTabs(project, item))
                 return@addActionListener
             }
 
@@ -350,7 +350,7 @@ class SuggestionsPanel(private val project: Project) {
                         codeExample   = obj.optString("codeExample", "")
                     )
                     SwingUtilities.invokeLater {
-                        showCentre(buildResultTabs(project, item, null))
+                        showCentre(buildResultTabs(project, item))
                         wcagOnlyButton.isEnabled = true
                         statusLabel.text = "WCAG info loaded."
                     }
@@ -469,7 +469,10 @@ class SuggestionsPanel(private val project: Project) {
         // Two parallel calls
         val fixedHtml = callOpenAi(apiKey, fixPrompt,
             "Return only the fixed HTML snippet, pretty-printed. Nothing else.")
-            .removePrefix("```html").removePrefix("```").removeSuffix("```").trim()
+            .let { raw ->
+                // Strip all markdown code fences anywhere in the response
+                raw.replace(Regex("```[a-zA-Z]*\n?"), "").trim()
+            }
 
         val wcagInfo = try {
             val wcagRaw = callOpenAi(apiKey, wcagPrompt,
@@ -517,19 +520,10 @@ class SuggestionsPanel(private val project: Project) {
     /**
      * Builds a JTabbedPane with "Fix Preview" and "WCAG Info" tabs.
      */
-    private fun buildResultTabs(project: Project, item: SuggestionItem, existingArea: JTextArea? = null): JComponent {
+    private fun buildResultTabs(project: Project, item: SuggestionItem): JComponent {
         val tabs = JTabbedPane()
 
-        // ── Tab 1: Fix Preview — only if fix exists ─────────────────
-        if (item.fixedHtml != null) {
-            val diffArea = existingArea ?: JTextArea().apply {
-                isEditable = false; lineWrap = true; wrapStyleWord = true
-                font = Font(Font.MONOSPACED, Font.PLAIN, 12)
-            }
-            diffArea.text = buildPreviewText(item.originalHtml, item.fixedHtml!!)
-            diffArea.caretPosition = 0
-            tabs.addTab("Fix Preview", JBScrollPane(diffArea))
-        }
+        // Fix Preview removed — use "Open in Diff Viewer" button instead
 
         // ── Tab 2: WCAG Info ──────────────────────────────────────────
         val wcag = item.wcagInfo
