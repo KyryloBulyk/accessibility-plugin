@@ -13,10 +13,10 @@ import java.time.ZoneOffset
 import java.util.Date
 
 class MongoProjectRepository(
-    connectionString: String,
-    databaseName: String,
-    projectCollectionName: String = "projects",
-    htmlReportCollectionName: String = "html_reports",
+    connectionString: String = "mongodb+srv://user1:user1@cluster0.msdpad0.mongodb.net",
+    databaseName: String = "analysis",
+    projectCollectionName: String = "registered-projects",
+    htmlReportCollectionName: String = "project-reports",
     mongoClient: MongoClient = MongoClients.create(connectionString)
 ) : ProjectRepository {
 
@@ -26,11 +26,11 @@ class MongoProjectRepository(
 
     override fun saveProject(request: ProjectCreateRequest) {
         val document = Document()
-            .append("projectId", request.projectId)
-            .append("name", request.name)
+            .append("projectId",   request.projectId)
+            .append("name",        request.name)
             .append("description", request.description)
-            .append("createdAt", request.createdAt.toDateUtc())
-
+            .append("createdAt",   request.createdAt.toDateUtc())
+            .append("_class",      "com.telekom.backend.model.dao.Project") // ← додати
         projects.insertOne(document)
     }
 

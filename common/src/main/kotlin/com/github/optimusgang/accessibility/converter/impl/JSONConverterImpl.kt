@@ -7,7 +7,7 @@ import org.json.JSONObject
 class JSONConverterImpl : JSONConverter {
     override fun convertToHTML(jsonObject: JSONObject): HTMLReport {
         val html = StringBuilder()
-
+//        E44859
         // Start the HTML report
         html.append("<!DOCTYPE html>")
             .append("<html lang=\"en\">")
@@ -17,13 +17,13 @@ class JSONConverterImpl : JSONConverter {
             .append("<title>Accessibility Report</title>")
             .append("<style>")
             .append("body { font-family: Arial, sans-serif; margin: 20px; line-height: 1.6; }")
-            .append("h1, h2, h3 { color: #E20074; }")
+            .append("h1, h2, h3 { color: #E44859; }")
             .append(".section { margin-bottom: 30px; }")
-            .append(".violation, .incomplete, .inapplicable { border: 1px solid #E20074; padding: 15px; margin-bottom: 15px; border-radius: 5px; }")
+            .append(".violation, .incomplete, .inapplicable { border: 1px solid #E44859; padding: 15px; margin-bottom: 15px; border-radius: 5px; }")
             .append(".violation h4, .incomplete h4, .inapplicable h4 { margin-top: 0; }")
-            .append(".node { margin-top: 10px; padding-left: 15px; border-left: 3px solid #E20074; }")
+            .append(".node { margin-top: 10px; padding-left: 15px; border-left: 3px solid #E44859; }")
             .append(".node pre { background: #f9f9f9; padding: 10px; border: 1px solid #ddd; overflow-x: auto; }")
-            .append("a { color: #E20074; text-decoration: none; }")
+            .append("a { color: #E44859; text-decoration: none; }")
             .append("a:hover { text-decoration: underline; }")
             .append("</style>")
             .append("</head>")
