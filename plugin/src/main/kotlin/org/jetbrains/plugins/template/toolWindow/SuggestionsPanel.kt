@@ -52,14 +52,22 @@ class SuggestionsPanel(private val project: Project) {
     }
 
     // ── Data ─────────────────────────────────────────────────────────
+    data class WcagInfo(
+        val criterion: String,     // e.g. "WCAG 2.1 — 1.3.1 Info and Relationships (Level A)"
+        val whoIsAffected: String, // e.g. "Screen reader users, keyboard-only users"
+        val whyItMatters: String,  // 2-3 sentences
+        val codeExample: String    // short before/after code snippet
+    )
+
     data class SuggestionItem(
         val title: String,
         val impact: String,
         val affectedCount: Int,
         val originalHtml: String,
-        val violation: AxeViolation?  // null for inapplicable (no fix needed)
+        val violation: AxeViolation?
     ) {
-        var fixedHtml: String? = null   // filled in after LLM call
+        var fixedHtml: String? = null
+        var wcagInfo: WcagInfo? = null
     }
 
     // ── Mutable state ────────────────────────────────────────────────
@@ -122,12 +130,14 @@ class SuggestionsPanel(private val project: Project) {
         ).apply { foreground = Color.GRAY }
         bottomPanel.add(placeholderLabel, BorderLayout.CENTER)
 
-        val statusLabel   = JBLabel(" ")
-        val getFixButton  = JButton("Get AI Fix").apply { isEnabled = false }
+        val statusLabel    = JBLabel(" ")
+        val getFixButton   = JButton("Get AI Fix").apply { isEnabled = false }
         val openDiffButton = JButton("Open in Diff Viewer").apply { isEnabled = false }
+        val wcagOnlyButton = JButton("Show WCAG Info").apply { isEnabled = false; isVisible = false }
 
         val buttonRow = JBPanel<JBPanel<*>>(FlowLayout(FlowLayout.LEFT, 6, 4))
         buttonRow.add(getFixButton)
+        buttonRow.add(wcagOnlyButton)
         buttonRow.add(openDiffButton)
         buttonRow.add(statusLabel)
         bottomPanel.add(buttonRow, BorderLayout.NORTH)
@@ -143,8 +153,9 @@ class SuggestionsPanel(private val project: Project) {
 
         // ── Helper: swap centre component ────────────────────────────
         fun showCentre(comp: JComponent) {
+            (bottomPanel.layout as BorderLayout).getLayoutComponent(BorderLayout.CENTER)
+                ?.let { bottomPanel.remove(it) }
             bottomPanel.remove(placeholderLabel)
-            bottomPanel.remove(diffScroll)
             bottomPanel.add(comp, BorderLayout.CENTER)
             bottomPanel.revalidate()
             bottomPanel.repaint()
@@ -153,8 +164,11 @@ class SuggestionsPanel(private val project: Project) {
         // ── Helper: populate list from current result ─────────────────
         fun loadCategory(category: Category) {
             listModel.clear()
-            getFixButton.isEnabled  = false
-            openDiffButton.isEnabled = false
+            getFixButton.isEnabled    = false
+            wcagOnlyButton.isEnabled  = false
+            wcagOnlyButton.isVisible  = category == Category.INAPPLICABLE
+            getFixButton.isVisible    = category != Category.INAPPLICABLE
+            openDiffButton.isEnabled  = false
             showCentre(placeholderLabel)
             statusLabel.text = " "
 
@@ -237,7 +251,11 @@ class SuggestionsPanel(private val project: Project) {
             if (!e.valueIsAdjusting) {
                 val selected = issueList.selectedValue
                 getFixButton.isEnabled   = selected?.violation != null
+                wcagOnlyButton.isEnabled = selected != null && selected.violation == null
                 openDiffButton.isEnabled = false
+                // sync visibility with current category
+                wcagOnlyButton.isVisible = activeCategory == Category.INAPPLICABLE
+                getFixButton.isVisible   = activeCategory != Category.INAPPLICABLE
                 showCentre(placeholderLabel)
                 statusLabel.text = " "
             }
@@ -245,25 +263,23 @@ class SuggestionsPanel(private val project: Project) {
 
         // ── Wiring: "Get AI Fix" ─────────────────────────────────────
         getFixButton.addActionListener {
-            val item   = issueList.selectedValue ?: return@addActionListener
-            val violation = item.violation       ?: return@addActionListener
+            val item      = issueList.selectedValue ?: return@addActionListener
+            val violation = item.violation          ?: return@addActionListener
 
             // Re-use cached fix if already fetched
             if (item.fixedHtml != null) {
-                diffPreviewArea.text = buildPreviewText(item.originalHtml, item.fixedHtml!!)
-                showCentre(diffScroll)
+                showCentre(buildResultTabs(project, item, diffPreviewArea))
                 openDiffButton.isEnabled = true
                 return@addActionListener
             }
 
-            val settings  = AccessibilitySettingsService.getInstance(project).state
-            val apiKey    = settings.openAiApiKey.orEmpty().trim()
+            val settings = AccessibilitySettingsService.getInstance(project).state
+            val apiKey   = settings.openAiApiKey.orEmpty().trim()
             if (apiKey.isEmpty()) {
                 statusLabel.text = "⚠ No OpenAI API key — set it in Settings tab."
                 return@addActionListener
             }
 
-            // Parse HTML report sections for richer context
             getFixButton.isEnabled   = false
             openDiffButton.isEnabled = false
             statusLabel.text         = "Calling LLM…"
@@ -271,26 +287,77 @@ class SuggestionsPanel(private val project: Project) {
 
             ApplicationManager.getApplication().executeOnPooledThread {
                 try {
-                    val fixedHtml = callOpenAiFix(
-                        apiKey    = apiKey,
-                        violation = violation
-                    )
-
+                    val (fixedHtml, wcagInfo) = callOpenAiFixWithWcag(apiKey, violation)
                     item.fixedHtml = fixedHtml
+                    item.wcagInfo  = wcagInfo
 
                     SwingUtilities.invokeLater {
-                        diffPreviewArea.text = buildPreviewText(item.originalHtml, fixedHtml)
-                        showCentre(diffScroll)
-                        diffPreviewArea.caretPosition = 0
+                        showCentre(buildResultTabs(project, item, diffPreviewArea))
                         openDiffButton.isEnabled = true
                         getFixButton.isEnabled   = true
                         statusLabel.text         = "Fix ready."
                     }
                 } catch (ex: Exception) {
                     SwingUtilities.invokeLater {
-                        statusLabel.text        = "Error: ${ex.message}"
-                        getFixButton.isEnabled  = true
+                        statusLabel.text       = "Error: ${ex.message}"
+                        getFixButton.isEnabled = true
                         showCentre(placeholderLabel)
+                    }
+                }
+            }
+        }
+
+        // ── Wiring: "Show WCAG Info" (inapplicable rules) ────────────
+        wcagOnlyButton.addActionListener {
+            val item = issueList.selectedValue ?: return@addActionListener
+
+            if (item.wcagInfo != null) {
+                showCentre(buildResultTabs(project, item, null))
+                return@addActionListener
+            }
+
+            val apiKey = AccessibilitySettingsService.getInstance(project).state.openAiApiKey.orEmpty().trim()
+            if (apiKey.isEmpty()) {
+                statusLabel.text = "⚠ No OpenAI API key — set it in Settings tab."
+                return@addActionListener
+            }
+
+            wcagOnlyButton.isEnabled = false
+            statusLabel.text = "Loading WCAG info…"
+
+            ApplicationManager.getApplication().executeOnPooledThread {
+                try {
+                    val wcagPrompt = buildString {
+                        appendLine("You are a WCAG accessibility expert.")
+                        appendLine("Return ONLY a valid JSON object with no markdown fences:")
+                        appendLine("""{
+  "criterion": "WCAG 2.1 — X.X.X Name (Level A/AA/AAA)",
+  "whoIsAffected": "one sentence listing affected user groups",
+  "whyItMatters": "2-3 sentences explaining real-world impact",
+  "codeExample": "short code comment showing what this rule checks"
+}""")
+                        appendLine()
+                        appendLine("Rule: ${item.title}")
+                    }
+                    val raw = callOpenAi(apiKey, wcagPrompt,
+                        "Return only valid JSON, no markdown fences, no explanation.")
+                        .removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
+                    val obj = JSONObject(raw)
+                    item.wcagInfo = WcagInfo(
+                        criterion     = obj.optString("criterion", ""),
+                        whoIsAffected = obj.optString("whoIsAffected", ""),
+                        whyItMatters  = obj.optString("whyItMatters", ""),
+                        codeExample   = obj.optString("codeExample", "")
+                    )
+                    SwingUtilities.invokeLater {
+                        showCentre(buildResultTabs(project, item, null))
+                        wcagOnlyButton.isEnabled = true
+                        statusLabel.text = "WCAG info loaded."
+                    }
+                } catch (e: Exception) {
+                    SwingUtilities.invokeLater {
+                        statusLabel.text = "Error: ${e.message}"
+                        wcagOnlyButton.isEnabled = true
                     }
                 }
             }
@@ -330,17 +397,16 @@ class SuggestionsPanel(private val project: Project) {
      * Uses the HTML report section (parsed via [HTMLParserImpl]) as
      * additional context so the model sees the surrounding structure.
      */
-    private fun callOpenAiFix(
+    private fun callOpenAiFixWithWcag(
         apiKey: String,
         violation: AxeViolation
-    ): String {
+    ): Pair<String, WcagInfo?> {
         val landmarkViolationIds = setOf("region", "landmark-one-main",
             "landmark-no-duplicate-main", "landmark-no-duplicate-contentinfo",
             "landmark-unique", "bypass")
-
         val isLandmarkViolation = violation.id in landmarkViolationIds
 
-        val prompt = if (isLandmarkViolation) {
+        val fixPrompt = if (isLandmarkViolation) {
             val snippets = violation.affectedHtml.joinToString("\n\n")
             buildString {
                 appendLine("You are an accessibility expert.")
@@ -362,7 +428,6 @@ class SuggestionsPanel(private val project: Project) {
                 appendLine(snippets)
             }
         } else {
-            // For element-level violations: fix the first affected snippet directly.
             val snippet = violation.affectedHtml.firstOrNull() ?: "(none)"
             buildString {
                 appendLine("You are an accessibility expert performing a minimal HTML fix.")
@@ -386,48 +451,138 @@ class SuggestionsPanel(private val project: Project) {
             }
         }
 
+        val wcagPrompt = buildString {
+            appendLine("You are a WCAG accessibility expert.")
+            appendLine("Return ONLY a valid JSON object with no markdown fences:")
+            appendLine("""{
+  "criterion": "WCAG 2.1 — X.X.X Name (Level A/AA/AAA)",
+  "whoIsAffected": "one sentence listing affected user groups",
+  "whyItMatters": "2-3 sentences explaining real-world impact",
+  "codeExample": "short before/after code comment showing the fix pattern"
+}""")
+            appendLine()
+            appendLine("Violation: ${violation.help}")
+            appendLine("Description: ${violation.description}")
+            appendLine("ID: ${violation.id}")
+        }
+
+        // Two parallel calls
+        val fixedHtml = callOpenAi(apiKey, fixPrompt,
+            "Return only the fixed HTML snippet, pretty-printed. Nothing else.")
+            .removePrefix("```html").removePrefix("```").removeSuffix("```").trim()
+
+        val wcagInfo = try {
+            val wcagRaw = callOpenAi(apiKey, wcagPrompt,
+                "Return only valid JSON, no markdown fences, no explanation.")
+                .removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
+            val obj = JSONObject(wcagRaw)
+            WcagInfo(
+                criterion     = obj.optString("criterion", ""),
+                whoIsAffected = obj.optString("whoIsAffected", ""),
+                whyItMatters  = obj.optString("whyItMatters", ""),
+                codeExample   = obj.optString("codeExample", "")
+            )
+        } catch (e: Exception) { null }
+
+        return Pair(fixedHtml, wcagInfo)
+    }
+
+    private fun callOpenAi(apiKey: String, prompt: String, systemMsg: String): String {
         val requestBody = JSONObject().apply {
             put("model", "gpt-4o")
-            put("max_tokens", 4096)
+            put("max_tokens", 1024)
             put("messages", JSONArray().apply {
-                put(JSONObject().apply {
-                    put("role", "system")
-                    put("content", "You are an accessibility expert. Return only the fixed HTML snippet, pretty-printed with 2-space indentation. Nothing else.")
-                })
-                put(JSONObject().apply {
-                    put("role", "user")
-                    put("content", prompt)
-                })
+                put(JSONObject().apply { put("role", "system"); put("content", systemMsg) })
+                put(JSONObject().apply { put("role", "user");   put("content", prompt) })
             })
         }.toString()
 
-        val url        = URL("https://api.openai.com/v1/chat/completions")
-        val connection = (url.openConnection() as HttpURLConnection).apply {
+        val conn = (URL("https://api.openai.com/v1/chat/completions").openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
             setRequestProperty("Content-Type", "application/json")
             setRequestProperty("Authorization", "Bearer $apiKey")
-            doOutput        = true
-            connectTimeout  = 15_000
-            readTimeout     = 60_000
+            doOutput = true; connectTimeout = 15_000; readTimeout = 60_000
+        }
+        conn.outputStream.use { it.write(requestBody.toByteArray()) }
+
+        val body = if (conn.responseCode in 200..299)
+            conn.inputStream.bufferedReader().readText()
+        else
+            throw RuntimeException("OpenAI ${conn.responseCode}: ${conn.errorStream?.bufferedReader()?.readText()}")
+
+        return JSONObject(body).getJSONArray("choices")
+            .getJSONObject(0).getJSONObject("message").optString("content", "")
+    }
+
+    /**
+     * Builds a JTabbedPane with "Fix Preview" and "WCAG Info" tabs.
+     */
+    private fun buildResultTabs(project: Project, item: SuggestionItem, existingArea: JTextArea? = null): JComponent {
+        val tabs = JTabbedPane()
+
+        // ── Tab 1: Fix Preview — only if fix exists ─────────────────
+        if (item.fixedHtml != null) {
+            val diffArea = existingArea ?: JTextArea().apply {
+                isEditable = false; lineWrap = true; wrapStyleWord = true
+                font = Font(Font.MONOSPACED, Font.PLAIN, 12)
+            }
+            diffArea.text = buildPreviewText(item.originalHtml, item.fixedHtml!!)
+            diffArea.caretPosition = 0
+            tabs.addTab("Fix Preview", JBScrollPane(diffArea))
         }
 
-        connection.outputStream.use { it.write(requestBody.toByteArray()) }
+        // ── Tab 2: WCAG Info ──────────────────────────────────────────
+        val wcag = item.wcagInfo
+        if (wcag != null) {
+            val infoPanel = JBPanel<JBPanel<*>>().apply {
+                layout = BoxLayout(this, BoxLayout.Y_AXIS)
+                border = javax.swing.border.EmptyBorder(12, 12, 12, 12)
+            }
 
-        val responseBody = if (connection.responseCode in 200..299) {
-            connection.inputStream.bufferedReader().readText()
-        } else {
-            val err = connection.errorStream?.bufferedReader()?.readText() ?: "Unknown error"
-            throw RuntimeException("OpenAI API error ${connection.responseCode}: $err")
+            fun addRow(label: String, value: String, mono: Boolean = false) {
+                val row = JBPanel<JBPanel<*>>().apply {
+                    layout = BoxLayout(this, BoxLayout.Y_AXIS)
+                    border = BorderFactory.createCompoundBorder(
+                        BorderFactory.createMatteBorder(0, 3, 0, 0, ACCENT_COLOR),
+                        javax.swing.border.EmptyBorder(6, 8, 6, 4)
+                    )
+                    alignmentX = Component.LEFT_ALIGNMENT
+                    maximumSize = Dimension(Int.MAX_VALUE, Int.MAX_VALUE)
+                }
+                row.add(JBLabel("<html><b>$label</b></html>").apply { alignmentX = Component.LEFT_ALIGNMENT })
+                row.add(Box.createVerticalStrut(4))
+                if (mono) {
+                    row.add(JTextArea(value).apply {
+                        isEditable = false; lineWrap = true; wrapStyleWord = true
+                        font = Font(Font.MONOSPACED, Font.PLAIN, 11)
+                        background = UIManager.getColor("TextArea.background") ?: Color(0xF5, 0xF5, 0xF5)
+                        border = BorderFactory.createCompoundBorder(
+                            BorderFactory.createLineBorder(Color(0xDD, 0xDD, 0xDD)),
+                            javax.swing.border.EmptyBorder(4, 6, 4, 6)
+                        )
+                        alignmentX = Component.LEFT_ALIGNMENT
+                        maximumSize = Dimension(Int.MAX_VALUE, Int.MAX_VALUE)
+                    })
+                } else {
+                    row.add(JBLabel("<html>${value.replace("\n", "<br/>")}</html>").apply {
+                        alignmentX = Component.LEFT_ALIGNMENT
+                        maximumSize = Dimension(Int.MAX_VALUE, Int.MAX_VALUE)
+                    })
+                }
+                infoPanel.add(row)
+                infoPanel.add(Box.createVerticalStrut(8))
+            }
+
+            addRow("WCAG Criterion", wcag.criterion)
+            addRow("Who is affected", wcag.whoIsAffected)
+            addRow("Why it matters", wcag.whyItMatters)
+            if (wcag.codeExample.isNotBlank()) addRow("Fix pattern", wcag.codeExample, mono = true)
+            infoPanel.add(Box.createVerticalGlue())
+
+            tabs.addTab("WCAG Info", JBScrollPane(infoPanel).apply { border = null })
         }
 
-        val content = JSONObject(responseBody)
-            .getJSONArray("choices")
-            .getJSONObject(0)
-            .getJSONObject("message")
-            .optString("content", "")
-        // strip accidental markdown fences if model disobeys
-        return content.trim()
-            .removePrefix("```html").removePrefix("```").removeSuffix("```").trim()
+        return tabs
     }
 
     // ── Helpers ──────────────────────────────────────────────────────
